@@ -218,6 +218,11 @@ const CONFIG_CONTROLS = {
   envExampleOnly: (f) => !f.some((x) => /(^|\/)\.env(\.local|\.production)?$/.test(x)),
 };
 
+// A deliberate use is marked on the line or the line above with "harvest-ignore: <reason>". A bare marker without a reason does not count.
+const IGNORE_MARK = /harvest-ignore:\s*\S.{3,}/;
+const COMMENT_LINE = /^\s*(\/\/|\/?\*|#|--)/;
+const ignored = (lines, i) => COMMENT_LINE.test(lines[i]) || IGNORE_MARK.test(lines[i]) || (i > 0 && IGNORE_MARK.test(lines[i - 1]));
+
 function audit(root) {
   const files = walk(root);
   const read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch { return ""; } };
@@ -233,9 +238,9 @@ function audit(root) {
     const src = read(f);
     if (src.length > 500_000) continue;
     for (const [k, res] of Object.entries(CONTROLS)) if (res.some((r) => r.test(src))) (found[k] ??= []).push(f);
-    if (CAPS.tests.test(f) || LINT_CONFIG.test(f)) continue;
+    if (CAPS.tests.test(f) || LINT_CONFIG.test(f) || CONTROLS.lintBansDangerousApis[0].test(src)) continue;
     const lines = src.split("\n");
-    for (const [kind, re] of Object.entries(RISKS)) lines.forEach((l, i) => { if (re.test(l)) (risks[kind] ??= []).push(`${f}:${i + 1}`); });
+    for (const [kind, re] of Object.entries(RISKS)) lines.forEach((l, i) => { if (re.test(l) && !ignored(lines, i)) (risks[kind] ??= []).push(`${f}:${i + 1}`); });
   }
   const controls = {};
   for (const k of Object.keys(CONTROLS)) controls[k] = found[k] ? found[k].sort((a, b) => a.length - b.length).slice(0, 3) : "MISSING";

@@ -33,7 +33,7 @@ Rename to the target's conventions, swap to the target's existing helpers (never
 ## Security mode
 Use it when asked to check or harden security, and at the end of every harvest.
 1. `harvest.mjs audit <target>` → `missing` controls (input schemas, CSP and nonce, HSTS, CSRF/origin check, rate limit, cookie flags, MFA, recent sign-in, safe redirects, HTML escaping, upload magic bytes and re-encoding, signed URLs, env validation, audit log, secure mobile storage, lint bans, lockfile, dependency updates, CI audit, code scanning, SECURITY.md) and `risks` with file:line.
-2. Fix every `risks` hit first: read only the flagged lines.
+2. Fix every `risks` hit first: read only the flagged lines. If a use is deliberate and safe (for example a fixed-binary `execFile` wrapper), mark it `// harvest-ignore: <why it is safe>` and report it. Never mark one just to clear the audit.
 3. For each `missing` control, `audit` a source repo (the boilerplate's `security/` kit first). Its `controls` entries name the files to harvest. Take each one through steps 3–6.
 4. Re-run `audit` on the target. It is done when `risks` is empty and each control still in `missing` doesn't apply to the target, with the reason stated (for example, no uploads, so no upload controls).
 Pattern matching finds most issues, not all: still review authorization logic (who can read or change which row) by hand.
