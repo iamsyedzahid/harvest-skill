@@ -28,6 +28,7 @@ Most of an app is code you have already written somewhere else: account forms, s
 | The agent reads whole directory trees to understand a repo | One `scan` call returns a compact JSON map of stack, licence and capabilities |
 | Copied files break on missing helpers, aliases and env vars | `closure` lists every local file, package and env var the entry point needs |
 | Licence and client-code questions are ignored | A licence gate chooses between copying and rewriting from the pattern |
+| Vulnerable code is copied along with the rest | `risks` flags it by file and line, and the transplant must fix it |
 | "Works on my machine" | Every transplant ends with typecheck, lint, tests and build in the target |
 
 ## Quick start
@@ -69,14 +70,14 @@ All commands print a single line of JSON, so the agent spends its context on dec
 | Command | Purpose |
 | --- | --- |
 | `scan <repo>` | Stack (frameworks, auth, data, UI, validation), licence, agent docs, and candidate files for 16 capabilities |
-| `closure <repo> <entry…>` | Local file closure, line count, npm packages, env vars and unresolved imports |
+| `closure <repo> <entry…>` | Local file closure, line count, npm packages, env vars, unresolved imports, and **risks** (eval, shell, raw SQL, HTML injection, tokens in storage, hard-coded secrets, open redirects, uploads checked by extension) with file and line |
 | `copy <repo> <dest> <entry…>` | Copies the closure to `dest`, preserving relative paths |
 
 ```bash
 $ node harvest/scripts/harvest.mjs closure ../app apps/web/src/lib/server/auth.ts
 {"files":["apps/web/src/lib/server/auth.ts","packages/shared/src/auth-rules.ts", "..."],
  "lines":2734,"packages":["@supabase/supabase-js"],
- "env":["RECENT_SIGNIN_MINUTES","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],"unresolved":[]}
+ "env":["RECENT_SIGNIN_MINUTES","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_URL"],"unresolved":[],"risks":[]}
 ```
 
 A closure over about 1,500 lines, or one that reaches into unrelated features, tells the agent to pick a narrower entry point or to cut at an interface.

@@ -21,13 +21,14 @@ List the capabilities the target needs (auth, admin, rbac, billing, email, uploa
 - No licence or a third-party/client repo → **pattern-only**: read the closure, then write fresh code. Carry over no names, schema, branding, URLs or business rules.
 
 ## 4. Closure
-`harvest.mjs closure <repo> <entry files>` → exact files, line count, packages and env vars. Pick the entry points from the scan's `top` list (the route/service/guard, not helpers).
+`harvest.mjs closure <repo> <entry files>` → exact files, line count, packages, env vars and `risks`. Pick the entry points from the scan's `top` list (the route/service/guard, not helpers).
 - Over about 1500 lines, or reaching into unrelated features: choose a narrower entry or cut at an interface.
 - `unresolved` non-empty: a generated or aliased file, so find it before you copy.
+- `risks` non-empty (eval, shell, raw SQL, HTML injection, tokens in storage, secrets, open redirects, uploads checked by extension): fix each one in the transplant using the checklist's security section. Never carry one over.
 Copy with `harvest.mjs copy <repo> <dest-tmp> <entries>`, then move the files into the target's layout.
 
 ## 5. Adapt (the only step that needs judgment)
-Rename to the target's conventions, swap to the target's existing helpers (never a second copy of a rule), map env vars into the target's env schema, add packages at the versions the target already pins, and delete anything the target did not ask for. Apply `references/checklist.md`.
+Rename to the target's conventions, swap to the target's existing helpers (never a second copy of a rule), map env vars into the target's env schema, add packages at the versions the target already pins, and delete anything the target did not ask for. Apply `references/checklist.md`, starting with the security section.
 
 ## 6. Prove
 Run the target's typecheck, lint, tests and build. Add a test for every guard or policy you brought over. Report what was harvested, from where, under which method (copy or pattern), and the actual results.

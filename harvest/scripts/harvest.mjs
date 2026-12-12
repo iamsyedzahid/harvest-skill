@@ -114,10 +114,22 @@ function resolveFile(base) {
   return null;
 }
 
+// Patterns that must be fixed during the transplant, never carried over silently.
+const RISKS = {
+  eval: /\beval\s*\(|new\s+Function\s*\(/,
+  shell: /child_process|\bexecSync\b|\bspawnSync\b|shell:\s*true/,
+  rawSql: /\$(queryRaw|executeRaw)Unsafe|\.raw\(\s*`[^`]*\$\{|query\(\s*`[^`]*\$\{/,
+  html: /dangerouslySetInnerHTML|\.innerHTML\s*=|v-html/,
+  tokenInStorage: /(localStorage|sessionStorage|AsyncStorage)\.setItem\([^)]*(token|session|jwt)/i,
+  hardcodedSecret: /(sk_live_|sb_secret_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)/,
+  openRedirect: /redirect\([^)]*(req\.|searchParams|query\.|params\.)/,
+  uploadByExtension: /\.(originalname|name)\.(split|endsWith)|path\.extname\(/,
+};
+
 function closure(root, entries) {
   root = path.resolve(root);
   const ws = workspaces(root);
-  const seen = new Set(), pkgs = new Set(), env = new Set(), unresolved = new Set();
+  const seen = new Set(), pkgs = new Set(), env = new Set(), unresolved = new Set(), risks = [];
   const stackq = entries.map((e) => path.resolve(root, e));
   const IMP = /(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)|^\s*import\s+['"]([^'"]+)['"]/gm;
   const ENV = /(?:process\.env|import\.meta\.env)\.([A-Z0-9_]+)|process\.env\[['"]([A-Z0-9_]+)['"]\]/g;
@@ -127,6 +139,11 @@ function closure(root, entries) {
     seen.add(f);
     const src = fs.readFileSync(f, "utf8");
     for (const m of src.matchAll(ENV)) env.add(m[1] ?? m[2]);
+    const lines = src.split("\n");
+    for (const [kind, re] of Object.entries(RISKS)) {
+      const i = lines.findIndex((l) => re.test(l));
+      if (i >= 0) risks.push(`${kind} ${path.relative(root, f).split(path.sep).join("/")}:${i + 1}`);
+    }
     for (const m of src.matchAll(IMP)) {
       const s = m[1] ?? m[2] ?? m[3] ?? m[4];
       let target = null;
@@ -144,7 +161,7 @@ function closure(root, entries) {
   }
   const rel = [...seen].map((f) => path.relative(root, f).split(path.sep).join("/")).sort();
   const lines = [...seen].reduce((n, f) => n + fs.readFileSync(f, "utf8").split("\n").length, 0);
-  return { files: rel, lines, packages: [...pkgs].sort(), env: [...env].sort(), unresolved: [...unresolved] };
+  return { files: rel, lines, packages: [...pkgs].sort(), env: [...env].sort(), unresolved: [...unresolved], risks };
 }
 
 function copy(root, dest, entries) {
@@ -154,7 +171,7 @@ function copy(root, dest, entries) {
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(path.join(root, f), to);
   }
-  return { copied: c.files.length, dest, packages: c.packages, env: c.env, unresolved: c.unresolved };
+  return { copied: c.files.length, dest, packages: c.packages, env: c.env, unresolved: c.unresolved, risks: c.risks };
 }
 
 const [cmd, repo, ...rest] = process.argv.slice(2);
