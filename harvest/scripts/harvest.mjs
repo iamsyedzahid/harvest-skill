@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const IGNORE = new Set(["node_modules", ".git", ".next", "dist", "build", ".turbo", ".expo", "coverage", ".output", ".vercel", "android", "ios", "__pycache__", ".venv"]);
-const CODE = /\.(m?[jt]sx?|cjs|py|go|rs|sql|prisma|vue|svelte)$/;
+const CODE = /\.(m?[jt]sx?|cjs|py|go|rs|sql|prisma|vue|svelte|toml)$/;
 const EXT = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js"];
 
 const CAPS = {
@@ -192,7 +192,7 @@ const CONTROLS = {
   passwordHashing: [/argon2|bcrypt|scrypt|better-auth|supabase/i],
   mfa: [/totp|twoFactor|two-factor|mfa/i],
   recentAuthForSensitive: [/recent.?sign.?in|reauth|re-auth|freshAge|stepUp|step-up/i],
-  serverOnlyGuard: [/['"]server-only['"]|createServerFn|requireUser|requireAdmin|auth\.guard|@UseGuards/],
+  serverOnlyGuard: [/['"]server-only['"]|createServerFn|\brequire[A-Z]\w*\(|auth\.guard|@UseGuards|Depends\(get_current_user/],
   rowLevelSecurity: [/enable row level security|create policy/i],
   safeRedirect: [/safeRedirect|isSafeRedirect|sameOrigin|relativePath|startsWith\(['"]\/['"]\)/],
   htmlEscape: [/escapeHtml|escape-html|he\.encode|DOMPurify|sanitize-html/],
