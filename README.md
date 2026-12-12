@@ -72,7 +72,7 @@ All commands print a single line of JSON, so the agent spends its context on dec
 | `scan <repo>` | Stack (frameworks, auth, data, UI, validation), licence, agent docs, and candidate files for 16 capabilities |
 | `closure <repo> <entry…>` | Local file closure, line count, npm packages, env vars, unresolved imports, and **risks** (eval, shell, raw SQL, HTML injection, tokens in storage, hard-coded secrets, open redirects, uploads checked by extension) with file and line |
 | `copy <repo> <dest> <entry…>` | Copies the closure to `dest`, preserving relative paths |
-| `audit <repo>` | Security audit: 34 controls marked found (with the files to harvest) or **MISSING**, plus every risky line in the repo |
+| `audit <repo>` | Security audit: 35 controls marked found (with the files to harvest) or **MISSING**, plus every risky line in the repo |
 
 ```bash
 $ node harvest/scripts/harvest.mjs closure ../app apps/web/src/lib/server/auth.ts
