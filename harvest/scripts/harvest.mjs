@@ -3,6 +3,7 @@
 //   scan <repo>                      stack + capability candidates
 //   closure <repo> <entry...>        local import closure + packages + env vars of the entries
 //   copy <repo> <dest> <entry...>    copy the closure, keeping relative paths
+//   audit <repo>                     security controls present (harvestable) and missing, plus risky code
 import fs from "node:fs";
 import path from "node:path";
 
@@ -174,8 +175,81 @@ function copy(root, dest, entries) {
   return { copied: c.files.length, dest, packages: c.packages, env: c.env, unresolved: c.unresolved, risks: c.risks };
 }
 
+// Security controls a production app should have. A hit is a harvest candidate; a miss is a gap to fill.
+const CONTROLS = {
+  inputSchemas: [/from ['"](zod|valibot|yup|joi|class-validator|@sinclair\/typebox|ajv)['"]|\bpydantic\b/],
+  parameterisedSql: [/prisma|drizzle-orm|kysely|\$\d|format\([^)]*%[IL]|sqlalchemy/i],
+  securityHeaders: [/Content-Security-Policy|contentSecurityPolicy|helmet\(/],
+  cspNonce: [/nonce-|['"]nonce['"]|cspNonce/],
+  hsts: [/Strict-Transport-Security|\bhsts\b/i],
+  nosniff: [/nosniff/],
+  frameProtection: [/frame-ancestors|X-Frame-Options/i],
+  csrfOrOriginCheck: [/csrf|xsrf|trustedOrigins|\bheaders?\.get\(['"]origin['"]\)|sec-fetch-site/i],
+  rateLimit: [/rate-?limit|throttl|ratelimit/i],
+  httpOnlyCookies: [/httpOnly\s*:\s*true|HttpOnly/],
+  secureCookies: [/secure\s*:\s*(true|process|isProd)|__Host-|__Secure-/],
+  sameSiteCookies: [/sameSite/i],
+  passwordHashing: [/argon2|bcrypt|scrypt|better-auth|supabase/i],
+  mfa: [/totp|twoFactor|two-factor|mfa/i],
+  recentAuthForSensitive: [/recent.?sign.?in|reauth|re-auth|freshAge|stepUp|step-up/i],
+  serverOnlyGuard: [/['"]server-only['"]|createServerFn|requireUser|requireAdmin|auth\.guard|@UseGuards/],
+  rowLevelSecurity: [/enable row level security|create policy/i],
+  safeRedirect: [/safeRedirect|isSafeRedirect|sameOrigin|relativePath|startsWith\(['"]\/['"]\)/],
+  htmlEscape: [/escapeHtml|escape-html|he\.encode|DOMPurify|sanitize-html/],
+  uploadMagicBytes: [/magic|file-type|fileTypeFromBuffer|0x89, ?0x50|\\x89PNG|signature/i],
+  imageReencode: [/\bsharp\(|Jimp|imagemagick|libvips/i],
+  randomFileNames: [/randomUUID\(\)|crypto\.randomBytes|nanoid|cuid/],
+  signedUrls: [/createSignedUrl|getSignedUrl|presign/i],
+  secretScanInClient: [/NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_/],
+  envValidation: [/createEnv|envSchema|z\.object\([^)]*process\.env|parse\(process\.env|safeParse\(process\.env|import\.meta\.env/],
+  auditLog: [/audit_?log/i],
+  idempotency: [/idempoten|on conflict|upsert/i],
+  secureMobileStorage: [/expo-secure-store|react-native-keychain|EncryptedSharedPreferences/],
+  lintBansDangerousApis: [/no-restricted-(imports|syntax|properties)[\s\S]*(child_process|dangerouslySetInnerHTML|Unsafe|eval)/],
+};
+// Lint configs name the dangerous APIs in order to ban them, so they count as a control, not a risk.
+const LINT_CONFIG = /(^|\/)(eslint\.config\.[cm]?[jt]s|\.eslintrc(\.[cm]?js|\.json)?|biome\.jsonc?|oxlint\.json)$/;
+const CONFIG_CONTROLS = {
+  lockfile: (f) => f.some((x) => /(bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|package-lock\.json|poetry\.lock|uv\.lock)$/.test(x)),
+  dependencyUpdates: (f) => f.some((x) => /(dependabot\.ya?ml|renovate\.json5?|\.renovaterc)$/.test(x)),
+  ciAudit: (f, read) => f.filter((x) => /\.github\/workflows\/.*\.ya?ml$/.test(x)).some((x) => /(npm|pnpm|bun|yarn) audit|osv-scanner|snyk|trivy|pip-audit/.test(read(x))),
+  codeScanning: (f, read) => f.filter((x) => /\.github\/workflows\//.test(x)).some((x) => /codeql|semgrep/i.test(read(x))),
+  securityPolicy: (f) => f.some((x) => /(^|\/)SECURITY\.md$/i.test(x)),
+  envExampleOnly: (f) => !f.some((x) => /(^|\/)\.env(\.local|\.production)?$/.test(x)),
+};
+
+function audit(root) {
+  const files = walk(root);
+  const read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch { return ""; } };
+  const code = files.filter((f) => CODE.test(f) && !/\.(gen|generated|min)\./.test(f) && !/(lock|types)\.ts$/.test(f));
+  // Repo-wide settings (Dependabot, CI, SECURITY.md) live at the git root, which may sit above a preset or app.
+  let top = root;
+  while (!fs.existsSync(path.join(top, ".git")) && path.dirname(top) !== top) top = path.dirname(top);
+  if (!fs.existsSync(path.join(top, ".git"))) top = root;
+  const topFiles = top === root ? files : walk(top).filter((f) => /^(\.github\/|SECURITY\.md|renovate|\.renovaterc)/i.test(f));
+  const readTop = (f) => { try { return fs.readFileSync(path.join(top, f), "utf8"); } catch { return ""; } };
+  const found = {}, risks = {};
+  for (const f of code) {
+    const src = read(f);
+    if (src.length > 500_000) continue;
+    for (const [k, res] of Object.entries(CONTROLS)) if (res.some((r) => r.test(src))) (found[k] ??= []).push(f);
+    if (CAPS.tests.test(f) || LINT_CONFIG.test(f)) continue;
+    const lines = src.split("\n");
+    for (const [kind, re] of Object.entries(RISKS)) lines.forEach((l, i) => { if (re.test(l)) (risks[kind] ??= []).push(`${f}:${i + 1}`); });
+  }
+  const controls = {};
+  for (const k of Object.keys(CONTROLS)) controls[k] = found[k] ? found[k].sort((a, b) => a.length - b.length).slice(0, 3) : "MISSING";
+  for (const [k, fn] of Object.entries(CONFIG_CONTROLS)) {
+    const repoWide = ["dependencyUpdates", "ciAudit", "codeScanning", "securityPolicy"].includes(k);
+    controls[k] = (repoWide ? fn([...files, ...topFiles], (f) => read(f) || readTop(f)) : fn(files, read)) ? "ok" : "MISSING";
+  }
+  const missing = Object.keys(controls).filter((k) => controls[k] === "MISSING");
+  for (const k in risks) risks[k] = { count: risks[k].length, at: risks[k].slice(0, 5) };
+  return { root, gitRoot: top, scanned: code.length, missing, risks, controls };
+}
+
 const [cmd, repo, ...rest] = process.argv.slice(2);
-if (!cmd || !repo) { console.error("usage: harvest.mjs scan <repo> | closure <repo> <entry...> | copy <repo> <dest> <entry...>"); process.exit(2); }
-const out = cmd === "scan" ? scan(path.resolve(repo)) : cmd === "closure" ? closure(repo, rest) : cmd === "copy" ? copy(path.resolve(repo), path.resolve(rest[0]), rest.slice(1)) : null;
+if (!cmd || !repo) { console.error("usage: harvest.mjs scan <repo> | audit <repo> | closure <repo> <entry...> | copy <repo> <dest> <entry...>"); process.exit(2); }
+const out = cmd === "scan" ? scan(path.resolve(repo)) : cmd === "audit" ? audit(path.resolve(repo)) : cmd === "closure" ? closure(repo, rest) : cmd === "copy" ? copy(path.resolve(repo), path.resolve(rest[0]), rest.slice(1)) : null;
 if (!out) { console.error(`unknown command ${cmd}`); process.exit(2); }
 console.log(JSON.stringify(out));

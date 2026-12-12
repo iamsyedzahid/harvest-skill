@@ -1,6 +1,6 @@
 ---
 name: harvest
-description: Pull working, proven code (auth, sign-in/up, MFA, admin portal, roles, billing, email, uploads, pagination, env, errors, UI kit) out of any existing repo or the boilerplate catalog into the current project instead of writing it from scratch. Use when starting a project, adding a standard feature, or when the user says "take X from repo Y", "reuse", "boilerplate", or "don't write it from scratch".
+description: Audit any repo's security and fill its gaps, and pull working, proven code (auth, sign-in/up, MFA, admin portal, roles, billing, email, uploads, pagination, env, errors, UI kit) out of any existing repo or the boilerplate catalog into the current project instead of writing it from scratch. Use when starting a project, adding a standard feature, when the user says "take X from repo Y", "reuse", "boilerplate", or "don't write it from scratch", or asks to check or harden a project's security.
 ---
 
 # Harvest
@@ -29,6 +29,14 @@ Copy with `harvest.mjs copy <repo> <dest-tmp> <entries>`, then move the files in
 
 ## 5. Adapt (the only step that needs judgment)
 Rename to the target's conventions, swap to the target's existing helpers (never a second copy of a rule), map env vars into the target's env schema, add packages at the versions the target already pins, and delete anything the target did not ask for. Apply `references/checklist.md`, starting with the security section.
+
+## Security mode
+Use it when asked to check or harden security, and at the end of every harvest.
+1. `harvest.mjs audit <target>` → `missing` controls (input schemas, CSP and nonce, HSTS, CSRF/origin check, rate limit, cookie flags, MFA, recent sign-in, safe redirects, HTML escaping, upload magic bytes and re-encoding, signed URLs, env validation, audit log, secure mobile storage, lint bans, lockfile, dependency updates, CI audit, code scanning, SECURITY.md) and `risks` with file:line.
+2. Fix every `risks` hit first: read only the flagged lines.
+3. For each `missing` control, `audit` a source repo (the boilerplate's `security/` kit first). Its `controls` entries name the files to harvest. Take each one through steps 3–6.
+4. Re-run `audit` on the target. It is done when `risks` is empty and each control still in `missing` doesn't apply to the target, with the reason stated (for example, no uploads, so no upload controls).
+Pattern matching finds most issues, not all: still review authorization logic (who can read or change which row) by hand.
 
 ## 6. Prove
 Run the target's typecheck, lint, tests and build. Add a test for every guard or policy you brought over. Report what was harvested, from where, under which method (copy or pattern), and the actual results.

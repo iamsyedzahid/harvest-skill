@@ -4,14 +4,14 @@
 
 **Stop asking agents to rewrite auth for the hundredth time.**
 
-An agent skill that lifts proven, working code (sign-in, MFA, admin portals, roles, billing, uploads) out of any repository and into your project, with a licence check.
+An agent skill that audits any repository's security, finds the code it's missing, and lifts proven, working code (sign-in, MFA, admin portals, roles, uploads) into your project, with a licence check.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Node ≥ 18](https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white)
 ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen)
 ![Agent Skills](https://img.shields.io/badge/Agent%20Skills-compatible-8A2BE2)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Commands](#commands) · [Licence gate](#the-licence-gate) · [Contributing](#contributing)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Commands](#commands) · [Security audit](#security-audit) · [Licence gate](#the-licence-gate) · [Contributing](#contributing)
 
 </div>
 
@@ -72,6 +72,7 @@ All commands print a single line of JSON, so the agent spends its context on dec
 | `scan <repo>` | Stack (frameworks, auth, data, UI, validation), licence, agent docs, and candidate files for 16 capabilities |
 | `closure <repo> <entry…>` | Local file closure, line count, npm packages, env vars, unresolved imports, and **risks** (eval, shell, raw SQL, HTML injection, tokens in storage, hard-coded secrets, open redirects, uploads checked by extension) with file and line |
 | `copy <repo> <dest> <entry…>` | Copies the closure to `dest`, preserving relative paths |
+| `audit <repo>` | Security audit: 34 controls marked found (with the files to harvest) or **MISSING**, plus every risky line in the repo |
 
 ```bash
 $ node harvest/scripts/harvest.mjs closure ../app apps/web/src/lib/server/auth.ts
@@ -81,6 +82,28 @@ $ node harvest/scripts/harvest.mjs closure ../app apps/web/src/lib/server/auth.t
 ```
 
 A closure over about 1,500 lines, or one that reaches into unrelated features, tells the agent to pick a narrower entry point or to cut at an interface.
+
+## Security audit
+
+`audit` checks a repo against the controls coding agents most often forget, and finds the code to fill each gap.
+
+```bash
+$ node harvest/scripts/harvest.mjs audit ./my-app
+{"missing":["securityHeaders","cspNonce","uploadMagicBytes","ciAudit","dependencyUpdates"],
+ "risks":{"html":{"count":1,"at":["src/components/bio.tsx:14"]},"uploadByExtension":{"count":1,"at":["src/api/upload.ts:9"]}},
+ "controls":{"inputSchemas":["src/lib/input.ts"],"rateLimit":["src/server/rate-limit.ts"],"...":"..."}}
+```
+
+| Area | Controls checked |
+| --- | --- |
+| Input | strict schemas, parameterised SQL, safe redirects, HTML escaping, lint bans on `eval`, shell, raw SQL and HTML injection |
+| Browser | CSP with nonces, HSTS, `nosniff`, frame protection, CSRF/origin checks, HttpOnly, Secure and SameSite cookies |
+| Identity | password hashing, MFA, recent sign-in for sensitive actions, server-side guards, row-level security, audit log |
+| Files | magic-byte type checks, re-encoding, random names, signed URLs |
+| Secrets | env validation, public-prefix discipline, no committed `.env`, secure mobile storage |
+| Supply chain | lockfile, Dependabot or Renovate, audit in CI, CodeQL or Semgrep, `SECURITY.md` |
+
+Lint configs that ban dangerous APIs count as a control, not a risk. Repo-wide settings are read from the git root, so a monorepo app is not marked down for them.
 
 ## The licence gate
 
